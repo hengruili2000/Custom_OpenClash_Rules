@@ -3,9 +3,9 @@
 本目录仅公开通用的 **Sub-Store「文件管理」脚本** 与本说明文档，用于将本仓库 `main` 分支的 Full 分流模板转换为适配 **macOS Clash Verge Rev（Mihomo 内核）** 的配置 YAML。
 
 > [!IMPORTANT]
-> - **公开与隐私边界**：仅本脚本与本说明文件属于公开内容；Sub-Store 运行后生成的最终 Mihomo YAML、实际订阅链接、节点信息或认证凭据均可能包含敏感数据，**请勿提交到公开仓库或公开 Gist**。
+> - **公开与隐私边界**：仅本脚本、本说明文档以及内置的 3 条 `.server` 节点域名映射表达式属于公开内容；Sub-Store 运行后生成的最终 Mihomo YAML、实际订阅链接、节点信息或认证凭据均可能包含敏感数据，**请勿提交到公开仓库或公开 Gist**。
 > - **固定模板源（拒绝外部模板覆盖）**：脚本内固定请求本仓库官方 Raw 地址 `https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini`，不会读取任何外部传入的模板地址覆盖参数。
-> - **验证状态与运行时接管**：本脚本已完成语法检查、Sub-Store 转换逻辑回归以及 Mihomo 离线 `-t` 配置校验，但 **macOS 桌面 TUN 模式尚未在实机联网环境下开启验证**；运行时 `tun.enable` 及 TUN 设置状态由 **Clash Verge Rev 软件开关与设置页接管**。
+> - **验证状态与运行时接管**：本脚本已完成语法检查、Sub-Store 转换逻辑回归以及 Mihomo 离线 `-t` 与本地回环映射校验，但 **macOS 桌面 TUN 模式尚未在实机联网环境下开启验证**；运行时 `tun.enable` 及 TUN 设置状态由 **Clash Verge Rev 软件开关与设置页接管**。
 
 ---
 
@@ -26,26 +26,27 @@
 3. **方式 C：直接在 Sub-Store 文件内容框填写 YAML**
    - 直接在文件「原始内容」中填写只含 `proxy-providers:` 或 `proxies:` 的 YAML（例如填入自己的 provider 定义），脚本会保留这些节点来源并合并生成完整配置。
 
-### 2. 可选：配置节点映射 `override-expr`（原生执行，保持私有）
-若你的机场或自建节点需要修改 `server`、`name` 或其它节点属性（例如按原配置中的 `proxy-providers.<名称>.override.override-expr` 做域名/名称映射），请**直接写在自己私有 Sub-Store 文件的「原始内容」框内**，不要通过公开链接参数传递：
+### 2. 节点映射 `override-expr`（内置默认启用，支持替换与禁用）
+本脚本已内置 3 条 `.server` 精确匹配映射（`DEFAULT_OVERRIDE_EXPR`），每条均使用 `select(.server == "...")` 精确守卫，对无关节点无副作用，因此**默认启用**：
 
-1. **推荐写法（适配方式 A / B / C）**：在文件「原始内容」顶层填入 `override-expr:` 字符串数组（以下均为合成示例）：
-   ```yaml
-   override-expr:
-     - '(select(.server == "old.example.invalid") | .server) = "new.example.invalid"'
-     - '(select(.name == "Raw-Alpha") | .name) = "🇭🇰 HK Mapped 01"'
-   ```
-   - 顶层 `override-expr` **仅作为脚本输入读取**，最终生成的 Mihomo YAML **不会**包含顶层 `override-expr`，而是全部写入对应 provider 的 `override.override-expr` 下由 Mihomo 原生执行。
-   - **配合远程 provider（方式 B 或手填 `proxy-providers`）**：自动合并写入各 provider 的 `override.override-expr`（如 `#provider_url=...` 会同时保留默认的 `udp: true`）。
-   - **配合 Sub-Store 组合/订阅（方式 A 或手填 `proxies`）**：
-     - 未填 `override-expr` 时，输出顶层 `proxies` 并在策略组中使用 `include-all-proxies: true`。
-     - 填写顶层 `override-expr` 时，脚本自动把内联节点封装为 Mihomo 原生 `type: inline` provider（`InlineProxies`，包含 `payload` 与 `override.override-expr`），无需脚本自行 `eval`，并由 Full 策略组通过 `use` 收纳与按映射后的节点名筛选（需 Mihomo 支持 `type: inline` 与 `override-expr`，已在 `v1.19.33` 验证）。
-2. **全局与单 provider 叠加及去重规则**：
+1. **三种控制方式（写在私有 Sub-Store 文件的「原始内容」框内，不通过公开链接参数传递）**：
+   - **默认启用（无需填写）**：文件「原始内容」填 `{}`（或仅填 `proxy-providers` / `proxies`）即可自动应用内置 3 条 `.server` 映射。
+     - 配合 `#provider_url` 或手填 `proxy-providers`：自动写入对应 provider 的 `override.override-expr`（`#provider_url` 保留 `udp: true`）。
+     - 配合 `#source_type`+`#source_name` 或手填 `proxies`：自动将内联节点封装为 Mihomo 原生 `type: inline` provider（`InlineProxies`，含 `payload` 与 `override.override-expr`），由 Mihomo 原生执行并通过 Full 策略组 `use` 收纳与筛选（需 Mihomo 支持 `type: inline` 与 `override-expr`，已在 `v1.19.33` 验证）。
+   - **完全替换默认映射**：在文件「原始内容」顶层填写非空 `override-expr:` 字符串数组（以下为合成示例），将**替换**内置默认映射：
+     ```yaml
+     override-expr:
+       - '(select(.server == "old.example.invalid") | .server) = "new.example.invalid"'
+       - '(select(.name == "Raw-Alpha") | .name) = "🇭🇰 HK Mapped 01"'
+     ```
+   - **全局禁用默认映射**：在文件「原始内容」顶层填写 `override-expr: []` 即可关闭内置映射（`#provider_url` 仅输出 `override: { udp: true }`；内联节点恢复输出顶层 `proxies` + `include-all-proxies: true`，也适用于需要兼容不支持 `type: inline` 的旧版内核）。
+2. **全局与单 provider 叠加、去重及单独豁免**：
    - 保留单 provider 上已有的全部 `override` 字段（如 `udp`、`additional-prefix`、`skip-cert-verify` 等）。
-   - 同时存在顶层 `override-expr` 与单 provider 自带 `override.override-expr` 时，按 **「顶层在前、单 provider 在后」** 顺序合并，并按完全一致的字符串去重（保留首次出现），避免同一规则重复应用。
-   - 若某条映射只想作用于特定手填 provider，直接写在该 `proxy-providers.<名称>.override.override-expr` 下即可，无需写到顶层。
-3. **如何私下迁移原配置中的映射表达式**：
-   - 从你自己的原配置中复制 `proxy-providers.<名称>.override.override-expr` 下的表达式条目，粘贴到你自己私有 Sub-Store 文件内容框的顶层 `override-expr:`（或手填的 `proxy-providers` 对应节点下）即可；**切勿将包含真实节点域名、订阅或生成的完整 YAML 上传到公开仓库或公开 Gist**。
+   - 顶层或默认映射与单 provider 自带 `override.override-expr` 合并时，按 **「全局/默认在前、单 provider 在后」** 顺序拼接并按完全一致字符串去重（保留首次出现），因此原 provider 已带同一映射时**不会重复执行**。
+   - 若只想在某一个手填 provider 上禁用全局/默认映射，只需在该 provider 下设置 `override: { override-expr: [] }` 即可单独豁免。
+   - 顶层 `override-expr` **仅作为脚本输入读取**，最终生成的 Mihomo YAML **绝不会**输出顶层 `override-expr`。
+3. **隐私边界提示**：
+   - 本仓库仅公开脚本自身、`README` 与内置的 3 条 `.server` 映射表达式；你自己的真实订阅地址、节点连接信息、认证凭据、自定义私有映射及生成的完整 YAML 均属于敏感数据，请只保存在自己的私有 Sub-Store 与本机 Clash Verge Rev 中。
 
 ### 3. 导入到 macOS Clash Verge Rev
 1. 复制带参数（或已配好内容）的 Sub-Store 文件链接。
@@ -61,7 +62,7 @@
 ## 二、macOS 桌面端配置与 Clash Verge Rev 接管说明
 
 ### 1. 相比路由器基线的桌面适配调整
-- **移除路由器与本机写死项**：不写入静态代理端口、外部控制器监听地址、局域网共享开关、局域网 DNS 监听端口、`dns.ipv6` 强制关闭项、物理网卡名、私人订阅 URL 或任何节点重写规则。
+- **移除路由器与本机写死项**：不写入静态代理端口、外部控制器监听地址、局域网共享开关、局域网 DNS 监听端口、`dns.ipv6` 强制关闭项、物理网卡名、私人订阅 URL 或认证凭据。
 - **macOS 桌面 TUN 基础配置**：
   - `tun.enable: false`（由 Clash Verge Rev 软件开关在运行时接管）。
   - 保留 `stack: mixed`、`auto-route: true`、`auto-detect-interface: true`、`strict-route: false`、`dns-hijack: ['any:53', 'tcp://any:53']`，不写死 `device`（由 Mihomo 在 macOS 自动分配可用 `utun` 接口）。
@@ -84,16 +85,16 @@
 
 ## 三、离线校验记录（未含实机 TUN 联网验证）
 
-以下检查均使用仓库内的 `cfg/Custom_Clash_Full.ini` 与合成测试数据离线完成：
-1. **JS 语法与隐私/固定源检查**：通过 Node.js ESM 语法校验；交付脚本与说明文档不包含本机绝对路径、私人订阅、节点凭据或外部模板覆盖参数。
-2. **固定模板防注入与节点形态回归**：使用与 Sub-Store 一致的 `ScriptOperator` 异步包装器验证：
-   - 有意传入伪造外部模板覆盖参数时仍仅请求固定官方 Raw URL（`cfg/Custom_Clash_Full.ini`）。
-   - 无 `override-expr` 兼容：`provider_url` 仅输出 `override: { udp: true }`，组合/订阅内联节点输出顶层 `proxies` 与 `include-all-proxies: true`。
-   - 含 `override-expr` 形态：`provider_url` 自动合并写入 `override.override-expr` 并保留 `udp: true`；已有 `proxy-providers` 完整保留 `udp`、`additional-prefix` 等字段，并按「顶层在先、单 provider 在后」去重合并；组合/订阅内联节点自动封装为原生 `type: inline` provider（命名避冲突支持 `InlineProxies_1`），输出绝不泄漏顶层 `override-expr`；非法格式与空节点来源均拒绝并返回 502。
+以下检查均使用仓库内的 `cfg/Custom_Clash_Full.ini` 与合成节点数据离线完成：
+1. **JS 语法与隐私/固定源检查**：通过 Node.js ESM 语法校验；脚本 `BASE_CONFIG` 与 `README` 不含本机绝对路径、Gist 信息、私人订阅 URL、认证凭据或外部模板覆盖参数。
+2. **默认映射、替换、禁用与去重回归**：使用与 Sub-Store 一致的 `ScriptOperator` 异步包装器验证（并有意传入伪造外部模板参数确认仍仅请求固定 `INI_URL`）：
+   - 默认启用（省略顶层 `override-expr`）：`provider_url` 自动写入 `udp: true` 与 3 条内置 `.server` 映射；组合/订阅内联节点自动封装为原生 `type: inline` provider（`InlineProxies`）。
+   - 显式禁用（顶层 `override-expr: []`）：`provider_url` 仅保留 `override: { udp: true }`；内联节点恢复输出顶层 `proxies` 与 `include-all-proxies: true`。
+   - 显式替换与单独豁免：顶层非空 `override-expr` 完全替换默认映射；已有相同映射的手填 provider 按精确字符串去重、不重复输出；保留 `udp`、`additional-prefix` 等已有字段；手填 provider 写 `override-expr: []` 可单独豁免；非法格式或缺失节点来源均拒绝并返回 502。
 3. **规则与代理组完整性**：输出保持 Full 模板全部 `61` 个 `proxy-groups`（含位于 `💰 金融服务` 之前的 `📈 券商与行情`）、`68` 条 `rules`（含 `Custom_Brokerage_Market` 与 `GEOSITE,ibkr` 规则，末尾为 `MATCH,🐟 漏网之鱼`）与 `12` 个 `rule-providers`。
-4. **Mihomo 离线 `-t` 与本地回环映射实测**：在隔离临时目录预置只读 geo 数据库与合成节点（`Raw-Alpha`、`Raw-Beta`），保持 `tun.enable: false` 且无代理监听端口运行 Mihomo（`v1.19.33 darwin arm64`）：
-   - 四种形态 YAML（`provider` 无映射 / `provider` 含映射 / 内联无映射 / `type: inline` 含映射）`-t` 均输出 `test is successful`。
-   - 启动仅绑定 `127.0.0.1` 临时回环控制端口的离线验证实例检查 REST API：`type: inline` 与远程 `http` provider 均原生完成节点改名（映射为 `🇭🇰 HK Mapped 01` 与 `🇺🇸 US Mapped 01`），且 `🇭🇰 香港节点`、`🇺🇸 美国节点` 与 `📈 券商与行情` 正确按映射后名称完成筛选收纳（未启动 TUN、未改动系统网络；**实机启用 TUN 的联网行为尚未测试**）。
+4. **Mihomo 离线 `-t` 与本地回环映射实测**：在隔离临时目录预置只读 geo 数据库与 4 个合成节点（3 个目标节点 + 1 个无关节点），保持 `tun.enable: false` 且无代理监听端口运行 Mihomo（`v1.19.33 darwin arm64`）：
+   - 默认 `provider_url`、默认 `type: inline` 与禁用态内联配置 `-t` 均输出 `test is successful`。
+   - 启动仅绑定 `127.0.0.1` 临时回环控制端口的离线验证实例（配合后置探测表达式验证真实 `.server` 改写结果）：`http` provider 与 `type: inline` provider 均确认 3 个目标节点的 `.server` 按内置表达式顺序完成精准替换、无关节点保持原样未受影响，且对应地区策略组按规则筛选收纳（未启动 TUN、未改动系统网络；**实机启用 TUN 的联网行为尚未测试**）。
 
 ---
 

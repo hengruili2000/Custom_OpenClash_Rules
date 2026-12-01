@@ -11,12 +11,13 @@
 // 3. 在 Sub-Store「文件管理」该文件的内容框中直接填写包含 proxy-providers 或 proxies 的 YAML/JSON。
 //
 // 可选节点映射入口（仅从私有 Sub-Store 文件原始内容 $content 读取，不通过公开链接参数传入）：
-// - 可在文件「原始内容」顶层填写 `override-expr:` 字符串数组（或在手填 `proxy-providers.<名称>.override.override-expr` 填写）。
-// - 最终 YAML 绝不输出顶层 `override-expr`，而是将其合并写入各 provider 的 `override.override-expr` 由 Mihomo 原生执行
-//   （全局在先、单 provider 在后并按完全相同字符串去重，同时保留 `udp`、`additional-prefix` 等已有 `override` 字段）。
-// - 若通过 `#source_type`+`#source_name` 或手填 `proxies` 产出内联节点且存在顶层 `override-expr`，
-//   脚本会自动封装为 Mihomo 原生 `type: inline` provider（`payload` + `override.override-expr`）以便在分组筛选前生效；
-//   未填 `override-expr` 时保持顶层 `proxies` + `include-all-proxies: true`。
+// - 本脚本内置默认服务器映射 DEFAULT_OVERRIDE_EXPR（均带 select(.server == "...") 精确守卫，对无关节点零副作用），
+//   默认启用；可在私有文件「原始内容」顶层通过 `override-expr` 控制：
+//   1. 省略顶层 `override-expr`：自动启用内置默认映射（内联节点会自动封装为原生 `type: inline` provider `InlineProxies`）。
+//   2. 填写非空数组 `override-expr: [...]`：完全替换为你的自定义表达式。
+//   3. 填写空数组 `override-expr: []`：禁用内置默认映射（内联节点恢复顶层 `proxies` + `include-all-proxies: true`）。
+// - 最终 YAML 绝不输出顶层 `override-expr`，而是合并写入各 provider 的 `override.override-expr` 由 Mihomo 原生执行
+//   （全局在先、单 provider 在后并按完全相同字符串去重，保留 `udp`、`additional-prefix` 等已有字段；单 provider 写 `override-expr: []` 可单独豁免）。
 //
 // 模板来源说明：
 // - 本脚本固定请求官方仓库 main 分支 Full 模板（https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini），
@@ -32,6 +33,12 @@
 
 const INI_URL =
   'https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini';
+
+const DEFAULT_OVERRIDE_EXPR = [
+  '(select(.server == "11612bj3-b76c.aws-agent.biz") | .server) = "76996bj6-09x5.apt-agent.com"',
+  '(select(.server == "b76c5sh0-fde6.aws-agent.biz") | .server) = "18233sh6-02d1.apt-agent.com"',
+  '(select(.server == "fde63gz6-1y61.aws-agent.biz") | .server) = "89571gz6-06k1.apt-agent.com"',
+];
 
 const BASE_CONFIG = {
   mode: 'rule',
@@ -330,6 +337,18 @@ function uniqueProviderName(proxyProviders, baseName) {
   return baseName + '_' + suffix;
 }
 
+function resolveGlobalOverrideExprs(rawDoc) {
+  if (!Object.prototype.hasOwnProperty.call(rawDoc, 'override-expr')) {
+    return [...DEFAULT_OVERRIDE_EXPR];
+  }
+  const rawValue = rawDoc['override-expr'];
+  requireCondition(
+    Array.isArray(rawValue),
+    'override-expr 必须为字符串数组（如需禁用内置默认映射请填 []）'
+  );
+  return normalizeOverrideExprList(rawValue, 'override-expr');
+}
+
 function applyGlobalOverrideExpr(
   providerConfig,
   providerName,
@@ -351,34 +370,48 @@ function applyGlobalOverrideExpr(
   const existingOverride = isPlainObject(providerConfig.override)
     ? clone(providerConfig.override)
     : null;
-  const providerExprs = existingOverride
-    ? normalizeOverrideExprList(
-        existingOverride['override-expr'],
-        'proxy-providers.' + providerName + '.override.override-expr'
-      )
-    : [];
-  const mergedExprs = dedupeStrings([
-    ...globalOverrideExprs,
-    ...providerExprs,
-  ]);
-  if (mergedExprs.length > 0) {
+  const hasProviderOverrideExpr = Boolean(
+    existingOverride &&
+      Object.prototype.hasOwnProperty.call(existingOverride, 'override-expr')
+  );
+  if (hasProviderOverrideExpr) {
+    requireCondition(
+      Array.isArray(existingOverride['override-expr']),
+      'proxy-providers.' +
+        providerName +
+        '.override.override-expr 必须为字符串数组'
+    );
+    const providerExprs = normalizeOverrideExprList(
+      existingOverride['override-expr'],
+      'proxy-providers.' + providerName + '.override.override-expr'
+    );
+    if (providerExprs.length === 0) {
+      delete existingOverride['override-expr'];
+      providerConfig.override = existingOverride;
+      return;
+    }
+    const mergedExprs = dedupeStrings([
+      ...globalOverrideExprs,
+      ...providerExprs,
+    ]);
     providerConfig.override = {
-      ...(existingOverride || {}),
+      ...existingOverride,
       'override-expr': mergedExprs,
     };
+    return;
+  }
+  if (globalOverrideExprs.length > 0) {
+    providerConfig.override = {
+      ...(existingOverride || {}),
+      'override-expr': [...globalOverrideExprs],
+    };
   } else if (existingOverride) {
-    if ('override-expr' in existingOverride) {
-      delete existingOverride['override-expr'];
-    }
     providerConfig.override = existingOverride;
   }
 }
 
 async function resolveNodeSources(rawDoc, args, options, fileMeta) {
-  const globalOverrideExprs = normalizeOverrideExprList(
-    rawDoc['override-expr'],
-    'override-expr'
-  );
+  const globalOverrideExprs = resolveGlobalOverrideExprs(rawDoc);
   if (
     rawDoc['proxy-providers'] !== undefined &&
     rawDoc['proxy-providers'] !== null
