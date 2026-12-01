@@ -1,0 +1,46 @@
+# Brokerage and market data services for the Full template.
+payload:
+  # Interactive Brokers
+  - DOMAIN-SUFFIX,interactivebrokers.com
+  - DOMAIN-SUFFIX,ibkr.com
+  - DOMAIN-SUFFIX,ibkrguides.com
+  - GEOSITE,ibkr
+
+  # Charles Schwab and thinkorswim
+  - DOMAIN-SUFFIX,schwab.com
+  - DOMAIN-SUFFIX,aboutschwab.com
+  - DOMAIN-SUFFIX,schwab.co.uk
+  - DOMAIN-SUFFIX,schwab.com.hk
+  - DOMAIN-SUFFIX,schwab.com.sg
+  - DOMAIN-SUFFIX,schwabassetmanagement.com
+  - DOMAIN-SUFFIX,schwabplan.com
+  - DOMAIN-SUFFIX,thinkorswim.com
+  - DOMAIN-KEYWORD,thinkorswim
+
+  # Fidelity
+  - DOMAIN-SUFFIX,fidelity.com
+  - DOMAIN-SUFFIX,fidelity.co.uk
+  - DOMAIN-KEYWORD,fidelity
+
+  # Futu / moomoo
+  - DOMAIN-SUFFIX,futunn.com
+  - DOMAIN-SUFFIX,futu5.com
+  - DOMAIN-SUFFIX,moomoo.com
+
+  # Tiger Brokers
+  - DOMAIN-SUFFIX,itiger.com
+  - DOMAIN-SUFFIX,tigerbrokers.com
+
+  # Longbridge
+  - DOMAIN-SUFFIX,longbridge.com
+  - DOMAIN-SUFFIX,longbridgeapp.com
+
+  # Firstrade
+  - DOMAIN-SUFFIX,firstrade.com
+
+  # Market data and tools
+  - DOMAIN-SUFFIX,tradingview.com
+  - DOMAIN-SUFFIX,tradingview.tv
+  - DOMAIN-SUFFIX,mql5.com
+  - DOMAIN,cnbcawsmpvod.akamaized.net
+  - DOMAIN,cmegroup-tools.quikstrike.net
