@@ -1,7 +1,7 @@
 # Generated from rule/Custom_Proxy.list
 # REPO: https://github.com/Aethersailor/Custom_OpenClash_Rules
 # SOURCE: https://github.com/Aethersailor/Custom_OpenClash_Rules/blob/main/rule/Custom_Proxy.list
-# TOTAL: 16
+# TOTAL: 17
 
 payload:
   - '+.7pzzv.us'
@@ -12,6 +12,7 @@ payload:
   - '+.googleapis.cn'
   - '+.hoyolab.com'
   - '+.hoyoverse.com'
+  - '+.hyatt.com'
   - '+.ip.sb'
   - '+.ipify.org'
   - '+.mtalk.google.com'
