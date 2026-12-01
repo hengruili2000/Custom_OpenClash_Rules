@@ -10,6 +10,14 @@
 //    #provider_url=https%3A%2F%2Fexample.com%2Fsub.yaml&provider_name=DemoProvider
 // 3. 在 Sub-Store「文件管理」该文件的内容框中直接填写包含 proxy-providers 或 proxies 的 YAML/JSON。
 //
+// 可选节点映射入口（仅从私有 Sub-Store 文件原始内容 $content 读取，不通过公开链接参数传入）：
+// - 可在文件「原始内容」顶层填写 `override-expr:` 字符串数组（或在手填 `proxy-providers.<名称>.override.override-expr` 填写）。
+// - 最终 YAML 绝不输出顶层 `override-expr`，而是将其合并写入各 provider 的 `override.override-expr` 由 Mihomo 原生执行
+//   （全局在先、单 provider 在后并按完全相同字符串去重，同时保留 `udp`、`additional-prefix` 等已有 `override` 字段）。
+// - 若通过 `#source_type`+`#source_name` 或手填 `proxies` 产出内联节点且存在顶层 `override-expr`，
+//   脚本会自动封装为 Mihomo 原生 `type: inline` provider（`payload` + `override.override-expr`）以便在分组筛选前生效；
+//   未填 `override-expr` 时保持顶层 `proxies` + `include-all-proxies: true`。
+//
 // 模板来源说明：
 // - 本脚本固定请求官方仓库 main 分支 Full 模板（https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini），
 //   不读取或接受任何外部传入的模板地址覆盖参数。
@@ -280,7 +288,110 @@ function parseRawContent(rawContent) {
   return parsed;
 }
 
+function dedupeStrings(items) {
+  const seen = new Set();
+  const result = [];
+  for (const item of items) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function normalizeOverrideExprList(rawValue, fieldName) {
+  if (rawValue === undefined || rawValue === null) return [];
+  requireCondition(Array.isArray(rawValue), fieldName + ' 必须为字符串数组');
+  const normalized = [];
+  for (const item of rawValue) {
+    requireCondition(
+      typeof item === 'string' && item.trim().length > 0,
+      fieldName + ' 中的每项必须为非空字符串'
+    );
+    normalized.push(item.trim());
+  }
+  return dedupeStrings(normalized);
+}
+
+function uniqueProviderName(proxyProviders, baseName) {
+  if (!Object.prototype.hasOwnProperty.call(proxyProviders, baseName)) {
+    return baseName;
+  }
+  let suffix = 1;
+  while (
+    Object.prototype.hasOwnProperty.call(
+      proxyProviders,
+      baseName + '_' + suffix
+    )
+  ) {
+    suffix += 1;
+  }
+  return baseName + '_' + suffix;
+}
+
+function applyGlobalOverrideExpr(
+  providerConfig,
+  providerName,
+  globalOverrideExprs
+) {
+  requireCondition(
+    isPlainObject(providerConfig),
+    'proxy-providers.' + providerName + ' 必须为对象'
+  );
+  if (
+    providerConfig.override !== undefined &&
+    providerConfig.override !== null
+  ) {
+    requireCondition(
+      isPlainObject(providerConfig.override),
+      'proxy-providers.' + providerName + '.override 必须为对象'
+    );
+  }
+  const existingOverride = isPlainObject(providerConfig.override)
+    ? clone(providerConfig.override)
+    : null;
+  const providerExprs = existingOverride
+    ? normalizeOverrideExprList(
+        existingOverride['override-expr'],
+        'proxy-providers.' + providerName + '.override.override-expr'
+      )
+    : [];
+  const mergedExprs = dedupeStrings([
+    ...globalOverrideExprs,
+    ...providerExprs,
+  ]);
+  if (mergedExprs.length > 0) {
+    providerConfig.override = {
+      ...(existingOverride || {}),
+      'override-expr': mergedExprs,
+    };
+  } else if (existingOverride) {
+    if ('override-expr' in existingOverride) {
+      delete existingOverride['override-expr'];
+    }
+    providerConfig.override = existingOverride;
+  }
+}
+
 async function resolveNodeSources(rawDoc, args, options, fileMeta) {
+  const globalOverrideExprs = normalizeOverrideExprList(
+    rawDoc['override-expr'],
+    'override-expr'
+  );
+  if (
+    rawDoc['proxy-providers'] !== undefined &&
+    rawDoc['proxy-providers'] !== null
+  ) {
+    requireCondition(
+      isPlainObject(rawDoc['proxy-providers']),
+      'proxy-providers 必须为对象'
+    );
+  }
+  if (rawDoc.proxies !== undefined && rawDoc.proxies !== null) {
+    requireCondition(Array.isArray(rawDoc.proxies), 'proxies 必须为数组');
+  }
+
   const proxyProviders = isPlainObject(rawDoc['proxy-providers'])
     ? clone(rawDoc['proxy-providers'])
     : {};
@@ -335,6 +446,10 @@ async function resolveNodeSources(rawDoc, args, options, fileMeta) {
     };
   }
 
+  for (const [providerName, providerConfig] of Object.entries(proxyProviders)) {
+    applyGlobalOverrideExpr(providerConfig, providerName, globalOverrideExprs);
+  }
+
   let sourceName = getParam(args, options, ['source_name', 'sourceName']);
   let sourceType = (
     getParam(args, options, ['source_type', 'sourceType']) || ''
@@ -386,6 +501,18 @@ async function resolveNodeSources(rawDoc, args, options, fileMeta) {
       'produceArtifact 未返回有效节点: ' + sourceType + '/' + sourceName
     );
     proxies.push(...producedProxies);
+  }
+
+  if (proxies.length > 0 && globalOverrideExprs.length > 0) {
+    const inlineName = uniqueProviderName(proxyProviders, 'InlineProxies');
+    proxyProviders[inlineName] = {
+      type: 'inline',
+      payload: clone(proxies),
+      override: {
+        'override-expr': [...globalOverrideExprs],
+      },
+    };
+    proxies.length = 0;
   }
 
   requireCondition(
