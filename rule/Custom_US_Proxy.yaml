@@ -106,6 +106,3 @@ payload:
   - DOMAIN-SUFFIX,re0.me
   
   - DOMAIN-SUFFIX,universityofcalifornia.edu
-
-  # > Hyatt
-  - DOMAIN-SUFFIX,hyatt.com
